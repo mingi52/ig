@@ -8,9 +8,6 @@ const io = new Server(server);
 
 app.use(express.static('public'));
 
-// ==================================================================
-// 1. 카드 데이터베이스 (총 35종 완벽 반영 및 수치 수정)
-// ==================================================================
 const AllCards = [
     { id: 1, name: "광부", type: "유닛", cost: 4, hp: 3000, atk: 300, atkSpeed: 1.1, range: 1, rarity: "A" },
     { id: 2, name: "기사", type: "유닛", cost: 3, hp: 2800, atk: 225, atkSpeed: 0.9, range: 1, rarity: "C" },
@@ -49,9 +46,7 @@ const AllCards = [
     { id: 35, name: "펀쳐", type: "유닛", cost: 3, hp: 2000, atk: 150, atkSpeed: 0.7, range: 1, rarity: "A" }
 ];
 
-// ==================================================================
-// 2. 게임 룸 클래스
-// ==================================================================
+
 class GameRoom {
     constructor(roomId, p1Data, p2Data) {
         this.roomId = roomId;
@@ -185,8 +180,7 @@ class GameRoom {
             if (!target || target.owner !== playerId) return { success: false, msg: "아군 대상 필요" };
             target.states.desireMark = true;
         } 
-        // [수정 후] - 3x3 (클릭한 칸 중심으로 상하좌우 대각선 완벽 커버)
-        // (주의: html 코드.txt에서도 이펙트 크기를 180px, 좌상단 -60px 이동시켜야 시각적으로 맞습니다)
+  
         else if (card.name === "치유") {
             // 중첩 방지: 클릭한 위치(x, y)에 이미 치유(HOT) 장판이 있는지 검사
             const isAlreadyHealing = this.boardEffects.some(e => e.type === "HOT" && e.x === x && e.y === y);
@@ -267,7 +261,6 @@ class GameRoom {
             }
         });
 
-        // 버그 수정: 기존 전투 타이머가 살아있다면 강제 종료
         if (this.combatInt) clearInterval(this.combatInt);
 
         this.combatInt = setInterval(() => {
@@ -287,8 +280,7 @@ class GameRoom {
     processCombatTick() {
         const pendingEvents = [];
         
-        // 1. 장판 효과 처리
-        // 1. 장판 효과 처리
+   
         this.boardEffects = this.boardEffects.filter(e => {
             e.timer -= 0.1;
 
