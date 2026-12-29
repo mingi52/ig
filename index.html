@@ -1,0 +1,301 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <title>Randago: Ultimate Version</title>
+    <script src="/socket.io/socket.io.js"></script>
+    <style>
+        body { background: #111; color: #fff; font-family: sans-serif; text-align: center; margin: 0; padding-bottom: 20px; }
+        
+        #lobby { padding: 40px; }
+        .deck-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 15px; max-width: 900px; margin: 20px auto; }
+        .card-box { background: #333; padding: 15px; border: 3px solid #555; border-radius: 10px; cursor: pointer; transition: 0.2s; position: relative; }
+        .card-box:hover { background: #444; }
+        .card-box.selected { border-color: #f1c40f; background: #2c3e50; transform: scale(1.05); }
+        .card-cost { position: absolute; top: 5px; right: 5px; background: #e67e22; border-radius: 50%; width: 20px; height: 20px; font-size: 12px; line-height: 20px; }
+        #match-btn { padding: 15px 50px; font-size: 20px; background: #e67e22; border: none; color: white; border-radius: 30px; cursor: pointer; display: none; margin-top: 30px; }
+        
+        #game-ui { display: none; padding: 10px; }
+        #team-info { font-weight: bold; font-size: 18px; margin-bottom: 5px; }
+        .top-ui { display: flex; justify-content: space-around; background: #222; padding: 10px; border-radius: 10px; margin-bottom: 10px; border: 1px solid #444; }
+        
+        #board { display: grid; grid-template-columns: repeat(8, 60px); grid-template-rows: repeat(8, 60px); gap: 2px; margin: 0 auto; width: fit-content; border: 4px solid #555; position: relative; }
+        .cell { width: 60px; height: 60px; background: #222; border: 1px solid #444; display: flex; align-items: center; justify-content: center; font-size: 10px; cursor: pointer; position: relative; }
+        
+        .cell.red-zone { background: #5a2e2e; } 
+        .cell.blue-zone { background: #2e3a5a; } 
+        
+        .unit { width: 100%; height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; border-radius: 4px; border: 1px solid #fff; position: relative; overflow: visible; }
+        .my-unit { background: #27ae60; } 
+        .enemy-unit { background: #c0392b; } 
+        .hidden-unit { background: #444; color: #aaa; border: 1px dashed #777; font-size: 20px; }
+        
+        .desire-mark::after { content: '🩸'; position: absolute; top: -8px; right: -8px; font-size: 14px; }
+        .immune::before { content: '🛡️'; position: absolute; top: -8px; left: -8px; font-size: 14px; }
+        .slow::after { content: '❄️'; position: absolute; bottom: -8px; right: -8px; font-size: 14px; }
+        
+        /* [신규 상태이상 시각 효과] */
+        .stun::after { content: '💫'; position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); font-size: 24px; z-index: 10; text-shadow: 0 0 5px black; }
+        .invincible { border: 2px solid gold !important; box-shadow: 0 0 10px gold; }
+        .invincible::before { content: '👑'; position: absolute; top: -10px; left: 50%; transform: translateX(-50%); font-size: 14px; }
+        .banished { opacity: 0.4; filter: grayscale(100%); }
+        .banished::after { content: '👻'; position: absolute; bottom: -5px; left: -5px; font-size: 14px; }
+
+        .effect-zone { position: absolute; pointer-events: none; opacity: 0.5; z-index: 5; }
+        .heal-zone { background: rgba(0, 255, 0, 0.3); border: 2px solid green; }
+        .slow-zone { background: rgba(0, 0, 255, 0.3); border: 2px solid blue; }
+        .fire-zone { background: rgba(255, 0, 0, 0.3); border: 2px solid red; }
+
+        #hand { display: flex; gap: 10px; justify-content: center; margin-top: 20px; }
+        .h-card { width: 90px; height: 130px; background: #eee; color: #000; border-radius: 8px; cursor: pointer; font-size: 11px; display: flex; flex-direction: column; justify-content: center; border: 3px solid #777; }
+        .h-card.sel { border-color: gold; transform: translateY(-10px); box-shadow: 0 0 15px gold; }
+        
+        #reroll-btn { background: #e67e22; color: white; padding: 10px 15px; border: none; border-radius: 5px; cursor: pointer; margin-left: 10px; }
+        #reroll-btn:hover { background: #d35400; }
+
+        #choice-modal { display: none; position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%); background: rgba(0,0,0,0.95); padding: 40px; border: 4px solid #e74c3c; border-radius: 20px; z-index: 9999; text-align: center; box-shadow: 0 0 50px rgba(231, 76, 60, 0.5); }
+        #end-modal { display: none; position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%); background: rgba(0,0,0,0.95); padding: 30px; border: 2px solid gold; border-radius: 12px; z-index: 100; }
+        
+        /* [수정] 배치 완료 버튼 비활성화 스타일 */
+        #ready-btn:disabled { background: #7f8c8d !important; cursor: not-allowed; opacity: 0.7; }
+    </style>
+</head>
+<body>
+    <div id="lobby">
+        <h1>⚔️ 덱 구성 (10/35)</h1>
+        <p>전투에 사용할 10장의 카드를 선택하세요. (현재: <span id="count" style="color:gold; font-weight:bold;">0</span> / 10)</p>
+        <div class="deck-grid" id="deck-grid"></div>
+        <button id="match-btn" onclick="requestMatch()">⚔️ 매칭 시작</button>
+        <p id="wait" style="color: gold; display: none; margin-top: 20px; font-size: 18px;">상대방을 찾는 중...</p>
+    </div>
+
+    <div id="game-ui">
+        <div id="team-info">팀 배정 대기중...</div>
+        <div class="top-ui">
+            <div>적 HP: <span id="e-hp" style="color:#e74c3c; font-weight:bold;">3000</span></div>
+            <div>ROUND <span id="round">1</span> | <span id="phase">배치</span> | <span id="timer">0</span>s</div>
+            <div>내 HP: <span id="m-hp" style="color:#2ecc71; font-weight:bold;">3000</span> | 💎 <span id="mineral">10</span></div>
+        </div>
+        <div id="board"></div>
+        
+        <div style="display: flex; align-items: center; justify-content: center;">
+            <div id="hand"></div>
+            <button id="reroll-btn" onclick="socket.emit('reroll')">🔄 리롤 (1💎)</button>
+        </div>
+        
+        <button id="ready-btn" onclick="setReady()" style="margin-top:15px; padding: 12px 30px; background:#3498db; border:none; color:white; font-size:16px; border-radius:5px; cursor:pointer;">배치 완료</button>
+    </div>
+
+    <div id="choice-modal">
+        <h2 style="color:gold; margin-bottom:20px;">⚔️ 적군 전멸! 타워 공격 찬스!</h2>
+        <p>살아남은 유닛을 희생하여 적 타워에 큰 피해를 입히시겠습니까?</p>
+        <div style="margin-top:20px;">
+            <button onclick="socket.emit('choose_destruct', {destruct:true})" style="background:#e74c3c; color:white; padding:15px 30px; border:none; cursor:pointer; font-size:18px; border-radius:10px; margin-right:20px;">🔥 자폭 공격 (5배 데미지)</button>
+            <button onclick="socket.emit('choose_destruct', {destruct:false})" style="background:#2ecc71; color:white; padding:15px 30px; border:none; cursor:pointer; font-size:18px; border-radius:10px;">🛡️ 보존하고 다음 라운드</button>
+        </div>
+    </div>
+
+    <div id="end-modal">
+        <h1 id="winner-text">승리!</h1>
+        <button onclick="socket.emit('exit_game')" style="padding: 15px 30px; background: #e67e22; color: white; border: none; cursor: pointer; font-size: 18px;">🚪 나가기 (재매칭)</button>
+    </div>
+
+    <script>
+        const socket = io();
+        let myDeck = [];
+        let selectedIdx = null;
+        let lastRound = 0; // [수정] 라운드 변경 감지 변수
+
+        // [수정] 21~35번 카드 데이터 추가 완료
+        const allCardData = [
+            {id:1, name:"광부", cost:4}, {id:2, name:"기사", cost:3}, {id:3, name:"공허마녀", cost:5}, {id:4, name:"사제", cost:5},
+            {id:5, name:"대포", cost:3}, {id:6, name:"군인", cost:4}, {id:7, name:"메딕", cost:3}, {id:8, name:"약사", cost:5},
+            {id:9, name:"미네랄 채굴기", cost:4}, {id:10, name:"불사의 치유사", cost:6}, {id:11, name:"공허의 괴수", cost:8},
+            {id:12, name:"공허의 벌레", cost:2}, {id:13, name:"수호신", cost:3}, {id:14, name:"혹한의 마녀", cost:4},
+            {id:15, name:"교주", cost:7}, {id:16, name:"드래곤", cost:8}, {id:17, name:"치유", cost:3}, {id:18, name:"갈망", cost:4},
+            {id:19, name:"면역", cost:2}, {id:20, name:"쇠약", cost:3},
+            {id:21, name:"자폭 암살자", cost:4}, {id:22, name:"심판자", cost:5}, {id:23, name:"전장이탈", cost:2},
+            {id:24, name:"정예병", cost:4}, {id:25, name:"소울 리퍼", cost:6}, {id:26, name:"절망", cost:3},
+            {id:27, name:"재생", cost:2}, {id:28, name:"스님", cost:4}, {id:29, name:"거너", cost:4},
+            {id:30, name:"도적", cost:4}, {id:31, name:"저격수", cost:5}, {id:32, name:"돌격병", cost:4},
+            {id:33, name: "사수", cost: 4}, {id:34, name: "뮤지션", cost: 2}, {id:35, name: "펀쳐", cost: 3}
+        ];
+
+        function initLobby() {
+            const grid = document.getElementById('deck-grid');
+            grid.innerHTML = ""; // 초기화
+            allCardData.forEach(c => {
+                const box = document.createElement('div');
+                box.className = 'card-box';
+                box.innerHTML = `<span class="card-cost">${c.cost}</span><b>${c.name}</b>`;
+                box.onclick = () => {
+                    const idx = myDeck.indexOf(c.id);
+                    if (idx > -1) { 
+                        myDeck.splice(idx, 1); 
+                        box.classList.remove('selected'); 
+                    } else if (myDeck.length < 10) { 
+                        myDeck.push(c.id); 
+                        box.classList.add('selected'); 
+                    }
+                    document.getElementById('count').innerText = myDeck.length;
+                    document.getElementById('match-btn').style.display = myDeck.length === 10 ? 'inline-block' : 'none';
+                };
+                grid.appendChild(box);
+            });
+        }
+
+        function requestMatch() {
+            if (myDeck.length !== 10) return;
+            socket.emit('find_match', myDeck);
+            document.getElementById('match-btn').disabled = true;
+            document.getElementById('match-btn').innerText = "매칭 중...";
+            document.getElementById('wait').style.display = 'block';
+        }
+
+        socket.on('match_found', () => {
+            document.getElementById('lobby').style.display = 'none';
+            document.getElementById('game-ui').style.display = 'block';
+            initBoard();
+        });
+
+        // [수정] 배치 완료 버튼 동작 함수 추가
+        function setReady() {
+            const btn = document.getElementById('ready-btn');
+            btn.style.background = "#7f8c8d"; // 회색으로 변경
+            btn.innerText = "⏳ 대기 중..."; // 텍스트 변경
+            btn.disabled = true; // 버튼 비활성화
+            
+            socket.emit('ready_phase'); // 서버로 신호 전송
+        }
+
+        function initBoard() {
+            const board = document.getElementById('board');
+            board.innerHTML = "";
+            for(let y=0; y<8; y++) {
+                for(let x=0; x<8; x++) {
+                    const cell = document.createElement('div');
+                    cell.className = 'cell';
+                    const blockSum = Math.floor(y/2) + Math.floor(x/2);
+                    if (blockSum % 2 === 0) cell.classList.add('red-zone');
+                    else cell.classList.add('blue-zone');
+                    
+                    cell.onclick = () => { 
+                        if(selectedIdx !== null) {
+                            const phase = document.getElementById('phase').innerText;
+                            if(phase === 'PLACEMENT' || phase === '배치') {
+                                socket.emit('place_card', { cardIndex: selectedIdx, x, y });
+                            } else {
+                                socket.emit('use_skill', { cardIndex: selectedIdx, x, y });
+                            }
+                        }
+                    };
+                    cell.id = `c-${y}-${x}`;
+                    board.appendChild(cell);
+                }
+            }
+        }
+
+        socket.on('game_update', (data) => {
+            if(data.winner) {
+                const isWinner = (data.winner === socket.id);
+                const resultMsg = isWinner ? "🎉 승리하셨습니다! 🎉" : "💀 패배하셨습니다... 💀";
+                const resultColor = isWinner ? "#f1c40f" : "#e74c3c";
+                
+                document.body.innerHTML = `
+                    <div style="display: flex; flex-direction: column; align-items: center; justify-content: center; height: 100vh; width: 100vw; background: rgba(17, 17, 17, 0.95); position: fixed; top: 0; left: 0; z-index: 99999;">
+                        <h1 style="color: ${resultColor}; font-size: 60px; margin-bottom: 20px;">${resultMsg}</h1>
+                        <button onclick="location.reload()" style="padding: 15px 30px; font-size: 20px; background: #333; color: white; border: 2px solid #555; border-radius: 10px; cursor: pointer;">
+                            로비로 돌아가기
+                        </button>
+                    </div>
+                `;
+                return;
+            }
+
+            // [수정] 라운드가 바뀌면 버튼 초기화
+            if (data.round > lastRound) {
+                lastRound = data.round;
+                const readyBtn = document.getElementById('ready-btn');
+                if(readyBtn) {
+                    readyBtn.style.background = "#3498db";
+                    readyBtn.innerText = "배치 완료";
+                    readyBtn.disabled = false;
+                }
+            }
+
+            const myTeam = data.players[socket.id].team;
+            const teamInfo = document.getElementById('team-info');
+            if (myTeam === "RED") {
+                teamInfo.innerHTML = "당신은 <span style='color:#e74c3c'>🟥 레드팀</span>입니다 (붉은 땅에 배치하세요)";
+            } else {
+                teamInfo.innerHTML = "당신은 <span style='color:#3498db'>🟦 블루팀</span>입니다 (푸른 땅에 배치하세요)";
+            }
+
+            document.getElementById('round').innerText = data.round;
+            document.getElementById('phase').innerText = data.phase; 
+            document.getElementById('timer').innerText = data.timer;
+            document.getElementById('m-hp').innerText = data.players[socket.id].towerHp;
+            document.getElementById('mineral').innerText = data.players[socket.id].mineral;
+            const enemyId = Object.keys(data.players).find(id => id !== socket.id);
+            document.getElementById('e-hp').innerText = data.players[enemyId].towerHp;
+            document.getElementById('choice-modal').style.display = (data.phase === "TOWER_ATTACK_CHOICE" && data.choosingPlayer === socket.id) ? "block" : "none";
+
+            document.querySelectorAll('.cell').forEach(c => { c.innerHTML = ''; });
+            
+            data.boardEffects.forEach(e => {
+                const cell = document.getElementById(`c-${e.y}-${e.x}`);
+                if(cell) {
+                    const overlay = document.createElement('div');
+                    overlay.className = 'effect-zone ' + (e.type === 'HOT' ? 'heal-zone' : e.type === 'SLOW' ? 'slow-zone' : 'fire-zone');
+                    overlay.style.width = '120px'; overlay.style.height = '120px'; 
+                    cell.appendChild(overlay);
+                }
+            });
+
+            data.board.flat().forEach((u, i) => {
+                const cell = document.getElementById(`c-${Math.floor(i/8)}-${i%8}`);
+                if(u) {
+                    const div = document.createElement('div');
+                    if(u.isHidden) {
+                        div.className = 'unit hidden-unit';
+                        div.innerText = "?";
+                    } else {
+                        div.className = `unit ${u.owner === socket.id ? 'my-unit' : 'enemy-unit'}`;
+                        
+                        if(u.states.desireMark) div.classList.add('desire-mark');
+                        if(u.states.immune) div.classList.add('immune');
+                        if(u.states.atkSpeedMod < 1) div.classList.add('slow');
+                        if(u.states.stun > 0) div.classList.add('stun');
+                        if(u.states.invincible > 0) div.classList.add('invincible');
+                        if(u.states.banished) div.classList.add('banished');
+
+                        div.innerHTML = `<b>${u.card.name}</b><br>${Math.floor(u.card.currentHp)}`;
+                    }
+                    cell.appendChild(div);
+                }
+            });
+
+            const handDiv = document.getElementById('hand'); handDiv.innerHTML = '';
+            data.players[socket.id].hand.forEach((c, i) => {
+                const div = document.createElement('div');
+                div.className = `h-card ${selectedIdx === i ? 'sel' : ''}`;
+                div.innerHTML = `<b>${c.name}</b><br>💎${c.cost}<br><small>공속:${c.atkSpeed || '-'}</small>`;
+                div.onclick = () => { selectedIdx = i; renderSelection(); };
+                handDiv.appendChild(div);
+            });
+        });
+
+        socket.on('error_msg', (msg) => { alert("⚠️ " + msg); });
+
+        function renderSelection() {
+            document.querySelectorAll('.h-card').forEach((c, i) => {
+                if(i === selectedIdx) c.classList.add('sel'); else c.classList.remove('sel');
+            });
+        }
+        
+        socket.on('redirect_lobby', () => { window.location.reload(); });
+        
+        initLobby();
+    </script>
+</body>
+</html>
